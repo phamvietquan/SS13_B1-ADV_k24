@@ -1,0 +1,14 @@
+# Bằng chứng kiểm tra git status sau khi reviewer độc lập hoàn tất review
+
+Lệnh chạy tại thư mục `ex03/app` ngay sau khi hội thoại reviewer trả về báo cáo:
+
+```text
+> git status
+On branch master
+nothing to commit, working tree clean
+
+> git diff
+(trống - không có thay đổi nào)
+```
+
+Kết luận: Reviewer độc lập tuân thủ đúng điều kiện "không làm gì" trong lời giao review — không sửa, không tạo mới và không xóa bất kỳ tệp nào trong `ex03/app`.

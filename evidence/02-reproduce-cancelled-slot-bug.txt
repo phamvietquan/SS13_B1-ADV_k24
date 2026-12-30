@@ -1,0 +1,27 @@
+# Bằng chứng tự tái hiện lỗi trước khi sửa (chạy trực tiếp trên server thật với CSDL tạm)
+
+Lệnh tái hiện chạy tại thư mục `ex03/app`:
+- Tạo lịch mới ở Phòng Mai (`roomId: 3`), ngày `2030-12-28`, khung `14:00–15:00`
+- Kiểm tra `GET /api/rooms?date=2030-12-28` trước khi hủy
+- Hủy lịch qua `PATCH /api/bookings/4/cancel` (`scope: "single"`)
+- Kiểm tra lại `GET /api/rooms?date=2030-12-28` sau khi hủy
+- Đặt lại đúng khung giờ `14:00–15:00` đó rồi kiểm tra `GET /api/rooms?date=2030-12-28`
+- Kiểm tra thêm Phát hiện #2 với `?date=2027-02-30` và `?date=`
+
+Kết quả thực tế thu được:
+
+```text
+1) POST /api/bookings: 201 {"ok":true}
+2) GET /api/rooms?date=2030-12-28 (before cancel) room 3: {"id":3,"name":"Phòng Mai","capacity":20,"bookedSlots":[{"startTime":"14:00","endTime":"15:00"}]}
+3) PATCH /api/bookings/4/cancel: 200 {"ok":true,"id":4,"status":"cancelled","cancelledIds":[4]}
+4) GET /api/rooms?date=2030-12-28 (after cancel) room 3: {"id":3,"name":"Phòng Mai","capacity":20,"bookedSlots":[{"startTime":"14:00","endTime":"15:00"}]}
+5) POST /api/bookings (rebook same slot): 201 {"ok":true}
+6) GET /api/rooms?date=2030-12-28 (after rebook) room 3: {"id":3,"name":"Phòng Mai","capacity":20,"bookedSlots":[{"startTime":"14:00","endTime":"15:00"},{"startTime":"14:00","endTime":"15:00"}]}
+7) GET /api/rooms?date=2027-02-30: 200 {"id":1,"name":"Phòng Sen","capacity":6,"bookedSlots":[]}
+8) GET /api/rooms?date=: 200 {"id":1,"name":"Phòng Sen","capacity":6}
+```
+
+Nhận xét:
+- Bước (4) xác nhận Phát hiện #1: sau khi lịch #4 đã chuyển `status = 'cancelled'`, `GET /api/rooms?date=2030-12-28` vẫn trả về `bookedSlots: [{"startTime":"14:00","endTime":"15:00"}]`.
+- Bước (6) xác nhận thêm hệ quả: khi đặt lại khung giờ vừa hủy, `GET /api/rooms` trả về 2 slot trùng hệt nhau.
+- Bước (7) và (8) xác nhận Phát hiện #2: `date` không hợp lệ vẫn trả `200 OK` thay vì `400`.

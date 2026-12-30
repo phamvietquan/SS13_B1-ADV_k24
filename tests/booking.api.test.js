@@ -622,4 +622,99 @@ describe('Booking API', () => {
       assert.equal(after.endTime, target.endTime);
     }
   });
+
+  it('excludes cancelled single bookings from GET /api/rooms and avoids duplicates after rebooking', async () => {
+    const date = '2031-03-10';
+    const createRes = await api('/api/bookings', {
+      method: 'POST',
+      body: JSON.stringify({
+        roomId: 1,
+        owner: 'Nam',
+        title: 'Lịch kiểm tra bookedSlots sau hủy',
+        date,
+        startTime: '09:00',
+        endTime: '10:00',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+
+    const created = (await api('/api/bookings?owner=Nam')).body.find(
+      (b) => b.title === 'Lịch kiểm tra bookedSlots sau hủy' && b.date === date,
+    );
+    assert.ok(created);
+
+    const cancelRes = await api(`/api/bookings/${created.id}/cancel`, {
+      method: 'PATCH',
+      body: JSON.stringify({scope: 'single'}),
+    });
+    assert.equal(cancelRes.status, 200);
+
+    const roomsAfterCancel = await api(`/api/rooms?date=${date}`);
+    assert.equal(roomsAfterCancel.status, 200);
+    const roomAfterCancel = roomsAfterCancel.body.find((r) => r.id === 1);
+    assert.ok(roomAfterCancel);
+    assert.deepEqual(roomAfterCancel.bookedSlots, []);
+
+    const rebookRes = await api('/api/bookings', {
+      method: 'POST',
+      body: JSON.stringify({
+        roomId: 1,
+        owner: 'Hà',
+        title: 'Đặt lại cùng khung giờ',
+        date,
+        startTime: '09:00',
+        endTime: '10:00',
+      }),
+    });
+    assert.equal(rebookRes.status, 201);
+
+    const roomsAfterRebook = await api(`/api/rooms?date=${date}`);
+    assert.equal(roomsAfterRebook.status, 200);
+    const roomAfterRebook = roomsAfterRebook.body.find((r) => r.id === 1);
+    assert.ok(roomAfterRebook);
+    assert.deepEqual(roomAfterRebook.bookedSlots, [{startTime: '09:00', endTime: '10:00'}]);
+  });
+
+  it('excludes cancelled occurrences from GET /api/rooms while keeping uncancelled dates after following cancel', async () => {
+    const seriesRes = await api('/api/bookings', {
+      method: 'POST',
+      body: JSON.stringify({
+        roomId: 2,
+        owner: 'Nam',
+        title: 'Chuỗi kiểm tra bookedSlots',
+        date: '2031-04-07',
+        startTime: '13:30',
+        endTime: '14:30',
+        repeatWeekly: true,
+        weeks: 3,
+      }),
+    });
+    assert.equal(seriesRes.status, 201);
+    assert.equal(seriesRes.body.createdCount, 3);
+
+    const occurrences = (await api('/api/bookings?owner=Nam')).body.filter(
+      (b) => b.seriesId === seriesRes.body.seriesId,
+    );
+    const second = occurrences.find((b) => b.date === '2031-04-14');
+    assert.ok(second);
+
+    const cancelFollowing = await api(`/api/bookings/${second.id}/cancel`, {
+      method: 'PATCH',
+      body: JSON.stringify({scope: 'following'}),
+    });
+    assert.equal(cancelFollowing.status, 200);
+    assert.equal(cancelFollowing.body.cancelledIds.length, 2);
+
+    const keptDayRooms = await api('/api/rooms?date=2031-04-07');
+    assert.equal(keptDayRooms.status, 200);
+    const keptRoom = keptDayRooms.body.find((r) => r.id === 2);
+    assert.deepEqual(keptRoom.bookedSlots, [{startTime: '13:30', endTime: '14:30'}]);
+
+    for (const cancelledDate of ['2031-04-14', '2031-04-21']) {
+      const cancelledDayRooms = await api(`/api/rooms?date=${cancelledDate}`);
+      assert.equal(cancelledDayRooms.status, 200);
+      const cancelledRoom = cancelledDayRooms.body.find((r) => r.id === 2);
+      assert.deepEqual(cancelledRoom.bookedSlots, []);
+    }
+  });
 });
